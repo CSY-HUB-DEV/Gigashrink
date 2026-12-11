@@ -7,6 +7,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
 from . import ffmpeg_utils as ff
+from .compressor import OutputFolderError
 from .queue_manager import InvalidJobStateError, JobNotFoundError, QueueManager
 from .storage import JobStore
 
@@ -53,7 +54,7 @@ def _guard(fn, *args, **kwargs):
         raise HTTPException(status_code=409, detail=str(e))
     except ff.FFmpegNotFoundError as e:
         raise HTTPException(status_code=503, detail=str(e))
-    except ff.ProbeError as e:
+    except (ff.ProbeError, OutputFolderError) as e:
         raise HTTPException(status_code=422, detail=str(e))
 
 

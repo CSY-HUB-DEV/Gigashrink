@@ -181,10 +181,11 @@ class QueueManager:
     def add(self, input_path: str, output_dir: str, limit_seconds: Optional[float] = None) -> Job:
         """Validate the video and put it at the end of the queue.
 
-        Raises FileNotFoundError, ProbeError or FFmpegNotFoundError immediately,
-        so bad input is reported when it is added, not hours later.
+        Raises FileNotFoundError, ProbeError, FFmpegNotFoundError or OutputFolderError
+        immediately, so bad input is reported when it is added, not hours later.
         """
         info = ff.probe(input_path)
+        cmp.check_output_dir(output_dir)  # fail now, not when the job starts
         total = info["duration_seconds"]
         if limit_seconds:
             total = min(total, limit_seconds)

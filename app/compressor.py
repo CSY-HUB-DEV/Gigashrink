@@ -12,6 +12,7 @@ import argparse
 import os
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 from collections import deque
@@ -36,6 +37,10 @@ class CompressionError(RuntimeError):
 
 class InsufficientDiskSpaceError(CompressionError):
     """Not enough free space in the output folder."""
+
+
+class OutputFolderError(CompressionError):
+    """The output folder cannot be created or written to."""
 
 
 class CompressionCancelled(Exception):
@@ -156,6 +161,21 @@ def unique_output_path(output_dir: Path, stem: str) -> Path:
     return candidate
 
 
+def check_output_dir(output_dir: str) -> Path:
+    """Create the output folder if needed and make sure we can really write to it."""
+    out = Path(output_dir)
+    try:
+        out.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=out, prefix=".write-test-"):
+            pass
+    except OSError as e:
+        raise OutputFolderError(
+            f"Cannot write to '{out}': {e.strerror or e}. Choose a folder you own, such as a folder "
+            "inside Videos or Documents. The root of a drive (like C:\\) is usually protected on Windows."
+        ) from e
+    return out
+
+
 def _safe_unlink(path: Path, tries: int = 10) -> None:
     """Delete a file, retrying briefly. Windows can hold a file for a moment after FFmpeg exits."""
     for _ in range(tries):
@@ -178,8 +198,7 @@ def compress_video(
     src = Path(input_path)
     info = ff.probe(str(src))  # raises FileNotFoundError / ProbeError for bad input
 
-    out_dir = Path(output_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir = check_output_dir(output_dir)
 
     free = shutil.disk_usage(out_dir).free
     if free < info["size_bytes"] * MIN_FREE_RATIO:

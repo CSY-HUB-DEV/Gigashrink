@@ -315,7 +315,7 @@ When a job is `completed`, its `output_path` field shows where the compressed fi
 | GET | `/api/health` | Returns `{"status": "ok"}` if the server is running |
 | GET | `/api/ffmpeg` | Reports the FFmpeg version, the FFprobe location, and whether `libx265` is available. Returns 503 if FFmpeg is missing |
 | POST | `/api/probe` | Body: `{"path": "..."}`. Returns video details. 404 if the file does not exist, 422 if it is not a readable video, 503 if FFmpeg is missing |
-| POST | `/api/jobs` | Body: `{"input_path": "...", "output_dir": "...", "limit_seconds": 30}` (`limit_seconds` is optional, for test runs). Adds a job and returns it (201). 404 if the file does not exist, 422 if it is not a readable video or `output_dir` is empty |
+| POST | `/api/jobs` | Body: `{"input_path": "...", "output_dir": "...", "limit_seconds": 30}` (`limit_seconds` is optional, for test runs). Adds a job and returns it (201). 404 if the file does not exist, 422 if it is not a readable video, or `output_dir` is empty or cannot be written to |
 | GET | `/api/jobs` | Lists all jobs in queue order |
 | GET | `/api/jobs/{job_id}` | Returns one job. 404 if unknown |
 | POST | `/api/jobs/{job_id}/pause` | Pauses a running job. 409 if the job is not running |
@@ -438,6 +438,7 @@ Run the tests from the same PowerShell window where you added FFmpeg to PATH (st
 | `fastapi` is not recognized | The `fastapi` command only exists if you install `fastapi[standard]`. Use `uvicorn app.main:app --reload` instead (see note below) |
 | `/api/probe` returns 404 | Check the file path. Use double backslashes (`\\`) or forward slashes (`/`) in JSON |
 | `/api/probe` or `/api/jobs` returns 422 | The file is not a readable video, or it is corrupted |
+| `/api/jobs` returns 422 "Cannot write to ...", or a job fails with "Permission denied" on the output file | The output folder is protected or not writable. On Windows the root of a drive (such as `C:\`) is usually protected. Use a folder you own, for example `C:\Users\<you>\Videos\compressed`. The folder is created automatically if it does not exist |
 | Pause, resume, or cancel returns 409 | The job is not in a state that allows it (for example resuming a job that is not paused). Check its `status` with `GET /api/jobs/{job_id}` |
 | A job went back to 0% after a restart | Expected. FFmpeg cannot continue a half-written file, so interrupted jobs start over. Avoid `--reload` and unnecessary restarts during real jobs |
 | A `queue.json.corrupt-...` file appeared in `data/` | The saved queue was damaged and was set aside. The app started with an empty queue. Re-add your videos; delete the file when you no longer need it |

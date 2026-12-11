@@ -159,6 +159,15 @@ def test_invalid_actions_are_rejected(managers, sample, tmp_path):
         m.cancel(waiting.id)      # already finished
 
 
+def test_unwritable_output_folder_is_rejected_when_adding(managers, sample, tmp_path):
+    blocker = tmp_path / "not_a_folder"
+    blocker.write_text("this is a file, so it cannot be used as a folder")
+    m = managers(make_fake())
+    with pytest.raises(cmp.OutputFolderError, match="Cannot write to"):
+        m.add(sample, str(blocker))
+    assert m.list_jobs() == []
+
+
 def test_add_missing_file_is_rejected(managers, tmp_path):
     m = managers(make_fake())
     with pytest.raises(FileNotFoundError):
@@ -197,6 +206,10 @@ def test_api_error_codes(client, sample, tmp_path):
     assert missing.status_code == 404
     empty_dir = client.post("/api/jobs", json={"input_path": sample, "output_dir": "  "})
     assert empty_dir.status_code == 422
+    blocker = tmp_path / "blocker"
+    blocker.write_text("x")
+    bad_dir = client.post("/api/jobs", json={"input_path": sample, "output_dir": str(blocker)})
+    assert bad_dir.status_code == 422 and "Cannot write to" in bad_dir.json()["detail"]
     not_video = tmp_path / "notes.txt"
     not_video.write_text("hello")
     assert client.post("/api/jobs", json={"input_path": str(not_video), "output_dir": str(tmp_path)}).status_code == 422
