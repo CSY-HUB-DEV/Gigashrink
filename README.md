@@ -2,9 +2,7 @@
 
 A local tool that shrinks very large videos (5 to 20 GB and beyond) while keeping as much visual quality as possible. It runs entirely on your own computer: your videos are never uploaded anywhere.
 
-> **Project status:** under active development, built step by step.
-> Steps 1 to 4 (project setup, FFmpeg check, video inspection, the compression engine with live progress, the job queue with pause, resume, and cancel, and a saved queue that survives crashes and restarts) are complete.
-> The web UI is the next step. See the [Roadmap](#roadmap).
+> **Project status:** complete. All six build steps are done. See the [Roadmap](#roadmap) for ideas that were left out on purpose.
 
 ---
 
@@ -153,7 +151,23 @@ pip install -r requirements.txt
 
 FFmpeg is not added to your Windows PATH permanently in this setup. Instead, you add it to the **current PowerShell window only** each time you start the app. Nothing is changed on your system, and closing the window discards the change.
 
-### Every time you start the app
+### Quick start (Windows)
+
+Double-click **`start.bat`** in the project folder. It:
+
+1. Activates the virtual environment.
+2. Finds FFmpeg and adds it to PATH **for that window only**. It uses `ffmpeg` if it is already available, otherwise it looks inside the folder where `winget` installs programs, so it keeps working when FFmpeg updates to a new version number. Nothing on your system is changed permanently.
+3. Starts the server and opens **http://127.0.0.1:8000** in your browser after a few seconds.
+
+Keep the black window open while videos are compressing. Press `Ctrl + C` in it (or close it) to stop the app; the queue is saved and carries on next time.
+
+You need the one-time setup from [Installation](#installation-windows) first (Python, FFmpeg, and the virtual environment with its packages). If something is missing, `start.bat` says what and waits so you can read the message.
+
+### Starting manually (without start.bat)
+
+These are the same steps `start.bat` performs, for when you want to run them yourself.
+
+**Steps, every time you start the app:**
 
 **1. Open PowerShell and go to the project folder**
 
@@ -196,7 +210,7 @@ The server starts at **http://127.0.0.1:8000**.
 
 **6. Confirm everything is ready**
 
-Open **http://127.0.0.1:8000/docs**, run **GET /api/ffmpeg**, and check that it shows `"libx265": true`.
+Open **http://127.0.0.1:8000**. The page shows your FFmpeg version under the title, and a red notice appears if FFmpeg or its H.265 encoder is missing. (For developers, **http://127.0.0.1:8000/docs** is the API test page, where **GET /api/ffmpeg** should show `"libx265": true`.)
 
 **7. Stop the app**
 
@@ -234,6 +248,22 @@ Use the path it prints, without the trailing `\ffmpeg.exe`. That is your `bin` f
 - **If FFmpeg is updated** (for example by `winget upgrade`), the version number in the folder name changes. Run the "Finding your FFmpeg folder" command again and update step 3.
 
 ## How to use it
+
+### The web page (recommended)
+
+Start the server, then open **http://127.0.0.1:8000** in your browser.
+
+1. **Choose the output folder.** Click **Choose folder** and pick where compressed videos should go (use a folder you own, not the root of a drive). The folder is remembered for next time.
+2. **Choose videos.** Click **Choose videos** and select one or more files in the window that opens. Each one is added to the queue. Videos are read straight from your disk, never uploaded.
+3. **Watch the queue.** Each video shows a progress bar, percentage, speed, time left, and size written so far. When it finishes you see the original size, the new size, and how much smaller it is, plus where the file was saved.
+4. **Pause, resume, or cancel** any video with the buttons on its row. Cancelling a running video asks for confirmation.
+5. **Clear finished** removes completed, failed, and cancelled videos from the list.
+
+If the file window will not open on your computer, use **Paste file paths instead** and enter one full path per line (quotes from "Copy as path" are fine).
+
+The page refreshes every second, and the queue is saved, so you can close the browser tab and come back later. The encoding keeps running as long as the server window stays open.
+
+The sections below describe the underlying API pages, which are useful for testing and development.
 
 ### Step 1: inspect a video (API page)
 
@@ -312,6 +342,7 @@ When a job is `completed`, its `output_path` field shows where the compressed fi
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
+| GET | `/` | The web page |
 | GET | `/api/health` | Returns `{"status": "ok"}` if the server is running |
 | GET | `/api/ffmpeg` | Reports the FFmpeg version, the FFprobe location, and whether `libx265` is available. Returns 503 if FFmpeg is missing |
 | POST | `/api/probe` | Body: `{"path": "..."}`. Returns video details. 404 if the file does not exist, 422 if it is not a readable video, 503 if FFmpeg is missing |
@@ -321,6 +352,8 @@ When a job is `completed`, its `output_path` field shows where the compressed fi
 | POST | `/api/jobs/{job_id}/pause` | Pauses a running job. 409 if the job is not running |
 | POST | `/api/jobs/{job_id}/resume` | Resumes a paused job. 409 if the job is not paused |
 | POST | `/api/jobs/{job_id}/cancel` | Cancels a queued, running, or paused job. 409 if it has already finished |
+| POST | `/api/pick-files` | Opens a file window on this computer. Returns `{"paths": [...]}` (empty if cancelled). 501 if the window cannot be opened |
+| POST | `/api/pick-folder` | Opens a folder window on this computer. Returns `{"path": "..."}` or `null`. 501 if the window cannot be opened |
 | DELETE | `/api/jobs/finished` | Removes completed, failed, and cancelled jobs from the list. Returns `{"removed": N}` |
 
 Job fields returned by the `/api/jobs` endpoints:
@@ -368,13 +401,18 @@ video-compressor/
 │   ├── ffmpeg_utils.py    # FFmpeg / FFprobe helpers (detection, probing)
 │   ├── compressor.py      # Core H.265 compression with progress and cancel support
 │   ├── queue_manager.py   # Job queue: one at a time, pause / resume / cancel, recovery
-│   └── storage.py         # Saves and loads the queue file (atomic writes)
+│   ├── storage.py         # Saves and loads the queue file (atomic writes)
+│   ├── dialogs.py         # Opens the native file / folder windows
+│   └── static/
+│       └── index.html     # The web page (HTML, CSS, and JavaScript in one file)
 ├── tests/
 │   ├── __init__.py
 │   ├── test_step1.py      # Automated tests for Step 1
 │   ├── test_step2.py      # Automated tests for Step 2 (compression)
 │   ├── test_step3.py      # Automated tests for Step 3 (queue, pause, cancel, API)
-│   └── test_step4.py      # Automated tests for Step 4 (saving and recovery)
+│   ├── test_step4.py      # Automated tests for Step 4 (saving and recovery)
+│   └── test_step5.py      # Automated tests for Step 5 (web page and pickers)
+├── start.bat              # Double-click to start the app (Windows)
 ├── data/                  # Created automatically: queue.json (the saved queue). Ignored by Git
 ├── requirements.txt       # Python dependencies
 ├── .gitignore
@@ -416,6 +454,7 @@ video-compressor/
 - **Quality is not mathematically lossless.** H.265 at a high-quality setting is visually very close to the original, but it is still lossy compression. Keep your originals until you have checked the result.
 - **Playback support.** H.265 plays on modern devices and players (recent phones, Macs, Windows 11 with the right codec, current TVs). Older devices may not play it.
 - **Paths with spaces or quotes** are fine. Quotes around pasted Windows paths are stripped automatically.
+- **File and folder windows open on the computer running the server.** That is what you want here, since the server is on your own PC. They use tkinter, which is included with the standard Python installer for Windows. If it is missing, the page falls back to pasting paths.
 - **Security.** The server only listens on your own computer (`127.0.0.1`). Do not expose it to a network, because it can read any file path you give it.
 
 ## Running the tests
@@ -439,6 +478,11 @@ Run the tests from the same PowerShell window where you added FFmpeg to PATH (st
 | `/api/probe` returns 404 | Check the file path. Use double backslashes (`\\`) or forward slashes (`/`) in JSON |
 | `/api/probe` or `/api/jobs` returns 422 | The file is not a readable video, or it is corrupted |
 | `/api/jobs` returns 422 "Cannot write to ...", or a job fails with "Permission denied" on the output file | The output folder is protected or not writable. On Windows the root of a drive (such as `C:\`) is usually protected. Use a folder you own, for example `C:\Users\<you>\Videos\compressed`. The folder is created automatically if it does not exist |
+| **Choose videos** or **Choose folder** shows "Could not open the file window" | tkinter is not available in your Python install. Use **Paste file paths instead** and type the folder path into the folder box, or reinstall Python with the "tcl/tk" option ticked |
+| The page says "Can't reach the app" | The server stopped or the terminal was closed. Start it again; the saved queue reloads automatically |
+| `start.bat` says the virtual environment was not found | Do the one-time setup first: `python -m venv .venv`, activate it, then `pip install -r requirements.txt` |
+| `start.bat` says FFmpeg was not found | Install it with `winget install Gyan.FFmpeg`, then run `start.bat` again. If you installed FFmpeg somewhere else, add its `bin` folder to PATH as described above |
+| `start.bat` ends with "address already in use" | The app is already running in another window. Use that one, or close it first |
 | Pause, resume, or cancel returns 409 | The job is not in a state that allows it (for example resuming a job that is not paused). Check its `status` with `GET /api/jobs/{job_id}` |
 | A job went back to 0% after a restart | Expected. FFmpeg cannot continue a half-written file, so interrupted jobs start over. Avoid `--reload` and unnecessary restarts during real jobs |
 | A `queue.json.corrupt-...` file appeared in `data/` | The saved queue was damaged and was set aside. The app started with an empty queue. Re-add your videos; delete the file when you no longer need it |
@@ -502,8 +546,15 @@ The README uses `uvicorn app.main:app --reload` because Uvicorn is already in `r
 - [x] **Step 2:** Core compression function (one video to H.265) with live progress parsing
 - [x] **Step 3:** Job queue (one at a time), pause and cancel
 - [x] **Step 4:** Persistent queue so jobs resume after a crash or restart
-- [ ] **Step 5:** Local web UI (add files, choose output folder, progress and ETA)
-- [ ] **Step 6:** Polish, final README update, optional desktop packaging
+- [x] **Step 5:** Local web UI (add files, choose output folder, progress and ETA)
+- [x] **Step 6:** Start script (`start.bat`), final polish, and README update
+
+### Ideas left out on purpose
+
+- **Resume from the middle of a video.** Today an interrupted job restarts from 0%. Splitting long videos into chunks would limit the loss to one chunk, at the cost of more complexity and a tiny quality risk at the joins.
+- **Standalone .exe or desktop window.** Not needed for personal use on one PC.
+- **Before and after preview.** Side-by-side frames to judge quality at a glance.
+- **GPU encoding** for PCs with a supported graphics card. Faster, but usually slightly larger files at the same quality.
 
 ## License
 

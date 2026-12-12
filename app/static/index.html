@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Video Compressor</title>
+<style>
+:root{--bg:#e8edf0;--panel:#f9fbfc;--ink:#14202b;--mute:#566574;--line:#c5cfd6;--accent:#0b5563;--accent-ink:#fff;--track:#d6dee3;--tick:rgba(20,32,43,.28);--run:#0b5563;--pause:#b7791f;--ok:#2d7a4f;--bad:#b42318;--r:4px}
+@media(prefers-color-scheme:dark){:root{--bg:#10171d;--panel:#18222a;--ink:#e6edf1;--mute:#9aabb8;--line:#2e3d49;--accent:#5fc3d3;--accent-ink:#06222a;--track:#26343f;--tick:rgba(230,237,241,.25);--run:#5fc3d3;--pause:#e0a83c;--ok:#5cc489;--bad:#ff8a7a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Bahnschrift,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+main{max-width:860px;margin:0 auto;padding:28px 20px 64px}
+h1{margin:0;font-size:30px;font-weight:600;letter-spacing:-.01em}
+h2{margin:0;font-size:19px;font-weight:600}
+header p{margin:2px 0 0;color:var(--mute);font-size:13px}
+.alert{margin:16px 0 0;padding:10px 12px;border-left:4px solid var(--bad);background:var(--panel);font-size:14px}
+.add{margin-top:24px;padding:18px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r)}
+label{display:block;margin:14px 0 4px;font-size:14px;font-weight:600}
+.add h2+label{margin-top:10px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+input,textarea{flex:1;min-width:0;padding:8px 10px;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:var(--r)}
+textarea{width:100%;display:block;resize:vertical;margin-bottom:8px}
+button{font:inherit;padding:8px 14px;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:var(--r);cursor:pointer}
+button:hover:not(:disabled){border-color:var(--ink)}
+button:disabled{opacity:.5;cursor:default}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+button.link{border:0;padding:8px 2px;color:var(--accent);text-decoration:underline}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#msg{min-height:22px;margin:12px 0 0;font-size:14px;white-space:pre-line}
+#msg.bad{color:var(--bad)}
+.qhead{display:flex;align-items:baseline;gap:14px;margin:30px 0 8px;flex-wrap:wrap}
+#counts{flex:1;color:var(--mute);font-size:14px}
+#list{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+#list li{padding:14px 0;border-bottom:1px solid var(--line)}
+.top{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.name{font-weight:600;overflow-wrap:anywhere}
+.badge{font-size:13px;font-weight:600;white-space:nowrap}
+.bar{position:relative;height:12px;margin:8px 0;background:var(--track);border-radius:2px;overflow:hidden}
+.bar i{position:absolute;inset:0 auto 0 0;width:0;background:var(--run);transition:width .5s linear}
+.bar::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent calc(100% - 1px),var(--tick) 0) 0 0/10% 100%}
+.stats{display:flex;gap:4px 18px;flex-wrap:wrap;font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
+.stats b{color:var(--ink);font-weight:600}
+.note{font-size:13px;color:var(--mute);overflow-wrap:anywhere}
+.note:empty{display:none}
+.acts{display:flex;gap:8px;margin-top:8px}
+.acts button{padding:4px 12px;font-size:13px}
+.acts [hidden]{display:none}
+li.paused .badge{color:var(--pause)} li.paused .bar i{background:var(--pause)}
+li.completed .badge{color:var(--ok)} li.completed .bar i{background:var(--ok)}
+li.failed .badge,li.failed .note{color:var(--bad)} li.failed .bar i{background:var(--bad)}
+li.cancelled,li.queued{color:var(--mute)}
+#empty{margin:16px 0;color:var(--mute)}
+@media(prefers-reduced-motion:reduce){.bar i{transition:none}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Video Compressor</h1><p id="engine">Checking FFmpeg…</p></header>
+<div id="banner" class="alert" role="alert" hidden></div>
+<div id="offline" class="alert" role="alert" hidden>Can't reach the app. Check that the server is still running in your terminal.</div>
+
+<section class="add" aria-labelledby="add-h">
+<h2 id="add-h">Add videos</h2>
+<label for="out">Save compressed videos to</label>
+<div class="row"><input id="out" autocomplete="off" placeholder="C:\Users\you\Videos\compressed"><button id="browse" type="button">Choose folder</button></div>
+<div class="row" style="margin-top:14px"><button id="pick" class="primary" type="button">Choose videos</button><button id="togglePaste" class="link" type="button">Paste file paths instead</button></div>
+<div id="paste" hidden>
+<label for="paths">One file path per line</label>
+<textarea id="paths" rows="4" spellcheck="false"></textarea>
+<button id="addPaste" type="button">Add to queue</button>
+</div>
+<p id="msg" role="status"></p>
+</section>
+
+<section aria-labelledby="q-h">
+<div class="qhead"><h2 id="q-h">Queue</h2><span id="counts"></span><button id="clear" type="button" disabled>Clear finished</button></div>
+<ol id="list"></ol>
+<p id="empty">No videos yet. Choose a folder to save to, then choose the videos to compress.</p>
+</section>
+</main>
+<script>
+const $=s=>document.querySelector(s);
+const base=p=>p.split(/[\\/]/).pop();
+const pad=n=>String(n).padStart(2,'0');
+const bytes=n=>n>=1e9?(n/1e9).toFixed(2)+' GB':n>=1e6?(n/1e6).toFixed(1)+' MB':Math.max(1,Math.round(n/1e3))+' KB';
+const clock=s=>{if(s==null)return 'unknown';s=Math.round(s);const h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h?`${h}:${pad(m)}:${pad(s%60)}`:`${m}:${pad(s%60)}`};
+const LABEL={queued:'Waiting',running:'Compressing',paused:'Paused',completed:'Done',failed:'Failed',cancelled:'Cancelled'};
+
+async function api(method,url,body){
+  const r=await fetch(url,{method,headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined});
+  let d=null;try{d=await r.json()}catch{}
+  if(!r.ok){const m=d&&d.detail;throw new Error(typeof m==='string'?m:m?JSON.stringify(m):'Request failed ('+r.status+')')}
+  return d;
+}
+function say(t,bad){const m=$('#msg');m.textContent=t;m.className=bad?'bad':''}
+function banner(t){const b=$('#banner');b.textContent=t;b.hidden=false}
+function stat(parent,text,strong){const s=document.createElement('span');if(strong){const b=document.createElement('b');b.textContent=text;s.append(b)}else s.textContent=text;parent.append(s)}
+
+/* ---- queue list ---- */
+const els=new Map();
+function make(id){
+  const li=document.createElement('li');li.dataset.id=id;
+  li.innerHTML='<div class="top"><span class="name"></span><span class="badge"></span></div>'
+   +'<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></div>'
+   +'<div class="stats"></div><div class="note"></div>'
+   +'<div class="acts"><button type="button" data-act="pause">Pause</button><button type="button" data-act="cancel">Cancel</button></div>';
+  return li;
+}
+function shortError(e){const l=(e||'').split('\n').map(x=>x.trim()).filter(Boolean);return l.slice(-2).join(' ')}
+function update(li,j){
+  const q=s=>li.querySelector(s),st=j.status,live=st==='running'||st==='paused';
+  li.className=st;
+  q('.name').textContent=base(j.input_path);q('.name').title=j.input_path;
+  q('.badge').textContent=LABEL[st];
+  const pct=st==='queued'?0:j.percent;
+  q('.bar i').style.width=pct+'%';q('.bar').setAttribute('aria-valuenow',Math.round(pct));
+  q('.bar').setAttribute('aria-label','Progress for '+base(j.input_path));
+  const s=q('.stats');s.textContent='';
+  if(live){stat(s,pct.toFixed(1)+'%',true);
+    if(st==='running'&&j.speed)stat(s,j.speed+'x playback speed');
+    stat(s,st==='paused'?'Paused':'About '+clock(j.eta_seconds)+' left');
+    stat(s,bytes(j.output_size_bytes)+' written')}
+  else if(st==='completed'){const saved=j.input_size_bytes?Math.round((1-j.output_size_bytes/j.input_size_bytes)*100):0;
+    stat(s,bytes(j.input_size_bytes)+' to '+bytes(j.output_size_bytes),true);stat(s,saved+'% smaller')}
+  else stat(s,bytes(j.input_size_bytes));
+  if(j.restart_count>0)stat(s,'Restarted '+j.restart_count+(j.restart_count>1?' times':' time'));
+  q('.note').textContent=st==='failed'?shortError(j.error):st==='completed'?'Saved to '+j.output_path:'';
+  const p=q('[data-act=pause]');p.hidden=!live;p.textContent=st==='paused'?'Resume':'Pause';p.disabled=false;
+  const c=q('[data-act=cancel]');c.hidden=!(live||st==='queued');c.disabled=false;
+}
+function draw(jobs){
+  const ids=new Set(jobs.map(j=>j.id)),list=$('#list');
+  for(const [id,li] of els)if(!ids.has(id)){li.remove();els.delete(id)}
+  jobs.forEach((j,i)=>{
+    let li=els.get(j.id);if(!li){li=make(j.id);els.set(j.id,li)}
+    update(li,j);
+    if(list.children[i]!==li)list.insertBefore(li,list.children[i]||null);
+  });
+  const n=k=>jobs.filter(j=>k.includes(j.status)).length,parts=[];
+  if(n(['running','paused']))parts.push(n(['running','paused'])+' active');
+  if(n(['queued']))parts.push(n(['queued'])+' waiting');
+  if(n(['completed','failed','cancelled']))parts.push(n(['completed','failed','cancelled'])+' finished');
+  $('#counts').textContent=parts.join(', ');
+  $('#clear').disabled=!n(['completed','failed','cancelled']);
+  $('#empty').hidden=jobs.length>0;
+}
+async function refresh(){
+  try{draw(await api('GET','/api/jobs'));$('#offline').hidden=true}
+  catch{$('#offline').hidden=false}
+}
+$('#list').addEventListener('click',async e=>{
+  const b=e.target.closest('button[data-act]');if(!b)return;
+  const li=b.closest('li'),st=li.className;let act=b.dataset.act;
+  if(act==='pause'&&st==='paused')act='resume';
+  if(act==='cancel'&&st!=='queued'&&!confirm('Cancel this video? Its progress so far will be lost.'))return;
+  b.disabled=true;
+  try{await api('POST','/api/jobs/'+li.dataset.id+'/'+act)}catch(err){say(err.message,true)}
+  refresh();
+});
+$('#clear').onclick=async()=>{try{await api('DELETE','/api/jobs/finished')}catch(e){say(e.message,true)}refresh()};
+
+/* ---- adding videos ---- */
+async function add(paths){
+  const out=$('#out').value.trim();
+  if(!out){say('Choose a folder to save the compressed videos to first.',true);$('#out').focus();return false}
+  if(!paths.length)return false;
+  localStorage.setItem('outDir',out);
+  let ok=0;const errs=[];
+  for(const p of paths){
+    try{await api('POST','/api/jobs',{input_path:p,output_dir:out});ok++}
+    catch(e){errs.push(base(p.replace(/["']/g,''))+': '+e.message)}
+  }
+  say((ok?ok+(ok>1?' videos':' video')+' added to the queue.':'Nothing was added.')+(errs.length?'\n'+errs.join('\n'):''),!ok||errs.length>0);
+  refresh();
+  return errs.length===0;
+}
+async function busy(btn,fn){
+  const t=btn.textContent;btn.disabled=true;btn.textContent='Waiting for the window…';
+  try{await fn()}finally{btn.disabled=false;btn.textContent=t}
+}
+function noPicker(e){say(e.message,true);$('#paste').hidden=false}
+$('#browse').onclick=e=>busy(e.currentTarget,async()=>{
+  try{const r=await api('POST','/api/pick-folder');if(r.path)$('#out').value=r.path}catch(err){noPicker(err)}
+});
+$('#pick').onclick=e=>busy(e.currentTarget,async()=>{
+  try{const r=await api('POST','/api/pick-files');await add(r.paths)}catch(err){noPicker(err)}
+});
+$('#togglePaste').onclick=()=>{const p=$('#paste');p.hidden=!p.hidden;if(!p.hidden)$('#paths').focus()};
+$('#addPaste').onclick=async()=>{
+  const lines=$('#paths').value.split('\n').map(l=>l.trim()).filter(Boolean);
+  if(await add(lines))$('#paths').value='';
+};
+
+/* ---- start ---- */
+$('#out').value=localStorage.getItem('outDir')||'';
+api('GET','/api/ffmpeg').then(r=>{
+  $('#engine').textContent=r.ffmpeg.replace(/ Copyright.*/,'');
+  if(!r.libx265)banner('This FFmpeg has no H.265 (libx265) encoder, so compression will fail. Install the full build: winget install Gyan.FFmpeg');
+}).catch(e=>{$('#engine').textContent='FFmpeg not found';banner(e.message)});
+refresh();setInterval(refresh,1000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
+</script>
+</body>
+</html>

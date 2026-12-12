@@ -4,8 +4,10 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
+from . import dialogs
 from . import ffmpeg_utils as ff
 from .compressor import OutputFolderError
 from .queue_manager import InvalidJobStateError, JobNotFoundError, QueueManager
@@ -25,6 +27,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Local Video Compressor", lifespan=lifespan)
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
 class ProbeRequest(BaseModel):
@@ -56,6 +60,11 @@ def _guard(fn, *args, **kwargs):
         raise HTTPException(status_code=503, detail=str(e))
     except (ff.ProbeError, OutputFolderError) as e:
         raise HTTPException(status_code=422, detail=str(e))
+
+
+@app.get("/", include_in_schema=False)
+def index():
+    return FileResponse(STATIC_DIR / "index.html")
 
 
 @app.get("/api/health")
@@ -119,3 +128,21 @@ def resume_job(job_id: str):
 @app.post("/api/jobs/{job_id}/cancel")
 def cancel_job(job_id: str):
     return manager.snapshot(_guard(manager.cancel, job_id))
+
+
+# ---------- native file / folder windows (opened on this computer) ----------
+
+@app.post("/api/pick-files")
+def pick_files():
+    try:
+        return {"paths": dialogs.pick_files()}
+    except dialogs.PickerUnavailableError as e:
+        raise HTTPException(status_code=501, detail=str(e))
+
+
+@app.post("/api/pick-folder")
+def pick_folder():
+    try:
+        return {"path": dialogs.pick_folder()}
+    except dialogs.PickerUnavailableError as e:
+        raise HTTPException(status_code=501, detail=str(e))
